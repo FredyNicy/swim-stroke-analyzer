@@ -3,6 +3,7 @@
 import cv2
 import numpy as np
 import mediapipe as mp
+from mediapipe.tasks.python import vision
 from typing import List, Dict, Optional
 from src.video_processor import VideoProcessor
 from src.models.freestyle_rules import get_severity_emoji
@@ -13,8 +14,9 @@ class Visualizer:
 
     def __init__(self):
         """Initialize visualizer."""
-        self.mp_drawing = mp.solutions.drawing_utils
-        self.mp_pose = mp.solutions.pose
+        self.mp_drawing = vision.drawing_utils
+        self.mp_pose = vision.PoseLandmarker
+        self.pose_connections = vision.PoseLandmarksConnections.POSE_LANDMARKS
         self.drawing_spec = self.mp_drawing.DrawingSpec(thickness=2, circle_radius=2)
 
         # Colors (BGR format)
@@ -113,7 +115,7 @@ class Visualizer:
         self.mp_drawing.draw_landmarks(
             frame,
             pose['raw_landmarks'],
-            self.mp_pose.POSE_CONNECTIONS,
+            self.pose_connections,
             landmark_drawing_spec=self.mp_drawing.DrawingSpec(
                 color=self.COLOR_SKELETON,
                 thickness=2,

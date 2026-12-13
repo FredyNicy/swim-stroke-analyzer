@@ -41,15 +41,22 @@ def test_mediapipe():
         import mediapipe as mp
         import numpy as np
 
-        mp_pose = mp.solutions.pose
-        pose = mp_pose.Pose()
+        from mediapipe.tasks import python
+        from mediapipe.tasks.python import vision
+        from pathlib import Path
 
-        # Create a dummy image
+        model_path = Path(__file__).resolve().parent / 'src' / 'models' / 'pose_landmarker_full.task'
+        pose = vision.PoseLandmarker.create_from_options(
+            vision.PoseLandmarkerOptions(
+                base_options=python.BaseOptions(model_asset_path=str(model_path)),
+                running_mode=vision.RunningMode.VIDEO
+            )
+        )
+
+        # Create a dummy RGB image and process it.
         dummy_image = np.zeros((480, 640, 3), dtype=np.uint8)
-
-        # Try to process it
-        results = pose.process(dummy_image)
-
+        image = mp.Image(image_format=mp.ImageFormat.SRGB, data=dummy_image)
+        results = pose.detect_for_video(image, 0)
         pose.close()
 
         print("  ✓ MediaPipe working correctly")

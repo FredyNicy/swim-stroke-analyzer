@@ -3,6 +3,9 @@
 import cv2
 import mediapipe as mp
 import numpy as np
+from mediapipe.tasks import python
+from mediapipe.tasks.python import vision
+from pathlib import Path
 from typing import List, Dict, Optional
 
 
@@ -11,12 +14,18 @@ class PoseDetector:
 
     def __init__(self, min_detection_confidence=0.5, min_tracking_confidence=0.5):
         """Initialize MediaPipe Pose detector."""
-        self.mp_pose = mp.solutions.pose
-        self.pose = self.mp_pose.Pose(
-            min_detection_confidence=min_detection_confidence,
-            min_tracking_confidence=min_tracking_confidence,
-            model_complexity=1  # Balanced speed/accuracy (was 2, way too slow)
+        self.mp_pose = vision.PoseLandmarker
+        self.pose = self.mp_pose.create_from_options(
+            vision.PoseLandmarkerOptions(
+                base_options=python.BaseOptions(model_asset_path=self._get_model_path()),
+                running_mode=vision.RunningMode.VIDEO,
+                num_poses=1,
+                min_pose_detection_confidence=min_detection_confidence,
+                min_pose_presence_confidence=min_detection_confidence,
+                min_tracking_confidence=min_tracking_confidence
+            )
         )
+        self._frame_timestamp_ms = 0
 
         # Key landmarks for swimming analysis
         self.LANDMARKS = {
@@ -48,28 +57,31 @@ class PoseDetector:
         # Convert BGR to RGB
         rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
 
-        # Process frame
-        results = self.pose.process(rgb_frame)
+        # Process frame using Tasks video mode to retain temporal tracking.
+        image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb_frame)
+        results = self.pose.detect_for_video(image, self._frame_timestamp_ms)
+        self._frame_timestamp_ms += 1
 
         if not results.pose_landmarks:
             return None
 
         # Extract landmark coordinates
         h, w, _ = frame.shape
+        pose_landmarks = results.pose_landmarks[0]
         landmarks = {}
 
         for name, idx in self.LANDMARKS.items():
-            landmark = results.pose_landmarks.landmark[idx]
+            landmark = pose_landmarks[idx]
             landmarks[name] = {
                 'x': landmark.x * w,
                 'y': landmark.y * h,
                 'z': landmark.z,  # Relative depth
-                'visibility': landmark.visibility
+                'visibility': landmark.visibility or 0.0
             }
 
         return {
             'landmarks': landmarks,
-            'raw_landmarks': results.pose_landmarks,
+            'raw_landmarks': pose_landmarks,
             'frame_shape': (h, w)
         }
 
@@ -104,6 +116,8 @@ class PoseDetector:
                 frame_count += 1
                 continue
 
+            # Video-mode timestamps must increase; use the source frame time.
+            self._frame_timestamp_ms = round(frame_count * 1000 / fps) if fps > 0 else frame_count
             pose_result = self.detect_pose(frame)
             processed_count += 1
 
@@ -124,6 +138,11 @@ class PoseDetector:
         print(f"✓ Completed: {processed_count} frames analyzed ({total_frames} total, skipped {total_frames - processed_count})")
 
         return pose_data
+
+    @staticmethod
+    def _get_model_path() -> str:
+        """Return the packaged Pose Landmarker model path."""
+        return str(Path(__file__).resolve().parent / 'models' / 'pose_landmarker_full.task')
 
     def calculate_angle(self, point1: Dict, point2: Dict, point3: Dict) -> float:
         """
